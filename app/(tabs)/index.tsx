@@ -1,98 +1,204 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import { useEffect, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+import { addPhrase } from "../constants/phrasebookStorage";
+import type { Direction } from "../constants/settingsStorage";
+import { getSettings } from "../constants/settingsStorage";
+import { translateText } from "../constants/translate-api";
 
 export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+  const [direction, setDirection] = useState<Direction>("EN_TO_NE");
+  const [autoSave, setAutoSave] = useState(false);
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+  const [input, setInput] = useState("");
+  const [output, setOutput] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      const s = await getSettings();
+      setDirection(s.defaultDirection);
+      setAutoSave(s.autoSave);
+    })();
+  }, []);
+
+  const from = useMemo(() => (direction === "EN_TO_NE" ? "en" : "ne"), [direction]);
+  const to = useMemo(() => (direction === "EN_TO_NE" ? "ne" : "en"), [direction]);
+
+  const onSwap = () => {
+    setDirection((d) => (d === "EN_TO_NE" ? "NE_TO_EN" : "EN_TO_NE"));
+    setInput(output ? output : input);
+    setOutput("");
+  };
+
+  const onTranslate = async () => {
+    const text = input.trim();
+    if (!text) {
+      Alert.alert("Type text to translate...");
+      return;
+    }
+
+    setLoading(true);
+    setOutput("");
+
+    try {
+      const translated = await translateText(text, from, to);
+      setOutput(translated);
+
+      if (autoSave) {
+        await addPhrase({
+          direction,
+          input: text,
+          output: translated,
+          category: "All",
+        });
+      }
+    } catch (e: any) {
+      Alert.alert("Translation failed", e?.message || "Network request failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const onSave = async () => {
+    if (!input.trim() || !output.trim()) {
+      Alert.alert("Nothing to save", "Translate something first.");
+      return;
+    }
+
+    await addPhrase({
+      direction,
+      input: input.trim(),
+      output: output.trim(),
+      category: "All",
+    });
+
+    Alert.alert("Saved", "Added to Phrasebook ✅");
+  };
+
+  return (
+    <ScrollView contentContainerStyle={styles.page}>
+      <Text style={styles.h1}>EN ⇄ NP Interpreter</Text>
+
+      <View style={styles.langRow}>
+        <Pressable style={styles.langBtn} onPress={() => setDirection("EN_TO_NE")}>
+          <Text style={styles.langBtnText}>EN</Text>
+        </Pressable>
+
+        <Pressable style={styles.swapBtn} onPress={onSwap}>
+          <Text style={styles.swapText}>⇄</Text>
+        </Pressable>
+
+        <Pressable style={styles.langBtn} onPress={() => setDirection("NE_TO_EN")}>
+          <Text style={styles.langBtnText}>नेपाली</Text>
+        </Pressable>
+      </View>
+
+      <Text style={styles.label}>Type text to translate...</Text>
+
+      <TextInput
+        value={input}
+        onChangeText={setInput}
+        placeholder={direction === "EN_TO_NE" ? "Enter English text" : "नेपाली लेख्नुहोस्..."}
+        style={styles.input}
+        multiline
+      />
+
+      <Pressable
+        style={[styles.primaryBtn, loading && { opacity: 0.7 }]}
+        onPress={onTranslate}
+        disabled={loading}
+      >
+        {loading ? (
+          <ActivityIndicator color="#fff" />
+        ) : (
+          <Text style={styles.primaryText}>Translate</Text>
+        )}
+      </Pressable>
+
+      <Text style={styles.label}>Translation:</Text>
+
+      <View style={styles.outputBox}>
+        <Text style={styles.outputText}>{output || "Translation will appear here..."}</Text>
+      </View>
+
+      <Pressable style={styles.secondaryBtn} onPress={onSave}>
+        <Text style={styles.secondaryText}>Save to Phrasebook</Text>
+      </Pressable>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  page: { padding: 16, paddingBottom: 24, backgroundColor: "#fff" },
+  h1: { fontSize: 22, fontWeight: "700", marginBottom: 12 },
+
+  langRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 10 },
+  langBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: "center",
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+  langBtnText: { fontSize: 16, fontWeight: "700" },
+  swapBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+    alignItems: "center",
+    justifyContent: "center",
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  swapText: { fontSize: 18, fontWeight: "800" },
+
+  label: { marginTop: 8, marginBottom: 6, color: "#334155", fontWeight: "600" },
+  input: {
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+    borderRadius: 12,
+    padding: 12,
+    minHeight: 110,
+    textAlignVertical: "top",
   },
+
+  primaryBtn: {
+    marginTop: 14,
+    backgroundColor: "#166534",
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: "center",
+  },
+  primaryText: { color: "#fff", fontSize: 16, fontWeight: "800" },
+
+  outputBox: {
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+    borderRadius: 12,
+    padding: 12,
+    minHeight: 120,
+  },
+  outputText: { fontSize: 16 },
+
+  secondaryBtn: {
+    marginTop: 14,
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: "center",
+    backgroundColor: "#f8fafc",
+  },
+  secondaryText: { fontSize: 15, fontWeight: "700" },
 });
